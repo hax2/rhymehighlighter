@@ -1,0 +1,14 @@
+[project]
+name = "rhymescheme"
+version = "0.1.0"
+description = "Generate rhyme-highlighted lyric videos from MP3 files."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

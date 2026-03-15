@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Rhymescheme</title>
+    <style>
+      :root {
+        --bg-1: #0e1320;
+        --bg-2: #241428;
+        --panel: rgba(12, 16, 28, 0.84);
+        --border: rgba(255, 255, 255, 0.12);
+        --text: #eef2ff;
+        --muted: #adb7cf;
+        --accent: #4bd5ff;
+        --accent-2: #ff8c42;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Open Sans", sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top left, rgba(75, 213, 255, 0.14), transparent 28%),
+          radial-gradient(circle at bottom right, rgba(255, 140, 66, 0.18), transparent 32%),
+          linear-gradient(160deg, var(--bg-1), var(--bg-2));
+      }
+
+      main {
+        width: min(1040px, calc(100vw - 32px));
+        margin: 32px auto;
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 24px;
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        padding: 24px;
+        backdrop-filter: blur(18px);
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.26);
+      }
+
+      h1 {
+        font-family: "Red Hat Display", "Open Sans", sans-serif;
+        font-size: clamp(2.6rem, 6vw, 4.8rem);
+        line-height: 0.92;
+        margin: 0 0 12px;
+      }
+
+      p {
+        color: var(--muted);
+        line-height: 1.5;
+      }
+
+      label {
+        display: block;
+        margin-top: 16px;
+        margin-bottom: 8px;
+        font-weight: 700;
+      }
+
+      input,
+      select,
+      textarea,
+      button {
+        width: 100%;
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text);
+        padding: 14px 16px;
+        font: inherit;
+      }
+
+      textarea {
+        min-height: 280px;
+        resize: vertical;
+      }
+
+      button {
+        margin-top: 20px;
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        color: #08111b;
+        font-weight: 800;
+        cursor: pointer;
+      }
+
+      .status {
+        min-height: 140px;
+        padding: 18px;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid var(--border);
+      }
+
+      .badge {
+        display: inline-block;
+        margin-top: 12px;
+        padding: 8px 12px;
+        border-radius: 999px;
+        background: rgba(75, 213, 255, 0.12);
+        color: var(--accent);
+        font-weight: 700;
+      }
+
+      .stack {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      .note {
+        margin-top: 16px;
+        padding: 14px 16px;
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid var(--border);
+        color: var(--muted);
+        line-height: 1.45;
+      }
+
+      video {
+        width: 100%;
+        margin-top: 16px;
+        border-radius: 20px;
+        background: #000;
+      }
+
+      @media (max-width: 900px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="panel">
+        <h1>Rhyme-synced lyric video generator</h1>
+        <p>
+          Upload a song, optionally paste lyrics, and render a vertical MP4 with scrolling lyrics and syllable-level rhyme colors.
+        </p>
+        <form id="render-form">
+          <label for="audio">Audio file</label>
+          <input id="audio" name="audio" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg" required />
+
+          <label for="lyrics_text">Lyrics</label>
+          <textarea
+            id="lyrics_text"
+            name="lyrics_text"
+            placeholder="Paste lyrics here. If left empty, the app will try to transcribe with Whisper."
+          ></textarea>
+
+          <label for="whisper_model">Whisper model</label>
+          <select id="whisper_model" name="whisper_model">
+            <option value="tiny.en">tiny.en</option>
+            <option value="base.en">base.en</option>
+            <option value="small.en">small.en</option>
+          </select>
+
+          <button type="submit">Render MP4</button>
+        </form>
+        <div id="gpu-note" class="note">Checking GPU status.</div>
+      </section>
+
+      <section class="panel">
+        <h2>Job</h2>
+        <div id="status" class="status">Waiting for upload.</div>
+        <div class="stack">
+          <div id="timing" class="badge" hidden></div>
+          <div id="device" class="badge" hidden></div>
+        </div>
+        <video id="preview" controls hidden></video>
+      </section>
+    </main>
+
+    <script>
+      const form = document.getElementById("render-form");
+      const statusEl = document.getElementById("status");
+      const timingEl = document.getElementById("timing");
+      const deviceEl = document.getElementById("device");
+      const previewEl = document.getElementById("preview");
+      const gpuNoteEl = document.getElementById("gpu-note");
+
+      function setStatus(text) {
+        statusEl.textContent = text;
+      }
+
+      async function loadSystemStatus() {
+        const response = await fetch("/api/system");
+        const data = await response.json();
+        gpuNoteEl.textContent = data.summary;
+      }
+
+      async function poll(jobId) {
+        for (;;) {
+          const response = await fetch(`/api/jobs/${jobId}`);
+          const data = await response.json();
+          setStatus(data.message);
+
+          if (data.status === "completed") {
+            timingEl.hidden = false;
+            timingEl.textContent = data.timing_mode;
+            deviceEl.hidden = false;
+            deviceEl.textContent = `Whisper: ${data.whisper_device || "unknown"}`;
+            gpuNoteEl.textContent = data.gpu_summary || gpuNoteEl.textContent;
+            previewEl.hidden = false;
+            previewEl.src = data.video_path;
+            previewEl.load();
+            return;
+          }
+
+          if (data.status === "failed") {
+            timingEl.hidden = true;
+            deviceEl.hidden = true;
+            previewEl.hidden = true;
+            throw new Error(data.message);
+          }
+
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        setStatus("Uploading");
+        timingEl.hidden = true;
+        deviceEl.hidden = true;
+        previewEl.hidden = true;
+
+        const formData = new FormData(form);
+        const response = await fetch("/api/render", { method: "POST", body: formData });
+        if (!response.ok) {
+          const error = await response.json();
+          setStatus(error.detail || "Upload failed");
+          return;
+        }
+
+        const data = await response.json();
+        setStatus("Queued");
+
+        try {
+          await poll(data.job_id);
+        } catch (error) {
+          setStatus(error.message);
+        }
+      });
+
+      loadSystemStatus().catch(() => {
+        gpuNoteEl.textContent = "Could not read GPU status.";
+      });
+    </script>
+  </body>
+</html>

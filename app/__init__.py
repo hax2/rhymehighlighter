@@ -1,0 +1,1 @@
+"""Rhymescheme application package."""
